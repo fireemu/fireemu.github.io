@@ -1,0 +1,60 @@
+name: pages
+
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [site-updated]
+  schedule:
+    - cron: "0 4 * * 1"
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          repository: fireemu/fireemu
+          ref: main
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4.3.0
+        with:
+          version: "10.32.1"
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm -C site install --frozen-lockfile
+      - name: compatibility data mapping
+        run: pnpm -C site test
+      - name: build site for root domain
+        env:
+          FIREEMU_SITE_URL: https://fireemu.github.io
+          FIREEMU_SITE_BASE: /
+        run: pnpm -C site build
+      - name: internal links and anchors
+        env:
+          FIREEMU_SITE_BASE: /
+        run: pnpm -C site check:links
+      - uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4.0.5
